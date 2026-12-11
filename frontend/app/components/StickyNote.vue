@@ -16,6 +16,7 @@ function onOverflow(height: number) {
     :object="object"
     :selected="selected"
     :editing="editing"
+    :rotation="object.rotation ?? 0"
     :class="STICKY_NOTE_COLORS[object.color]"
     class="shadow-md"
     @grab="(event, mode) => emit('grab', event, mode)"

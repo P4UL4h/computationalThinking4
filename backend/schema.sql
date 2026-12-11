@@ -22,6 +22,7 @@ create table objects (
   y          integer not null,
   width      integer not null,
   height     integer not null,
+  rotation   integer,
   text       text,
   font_size  integer,
   bold       boolean,

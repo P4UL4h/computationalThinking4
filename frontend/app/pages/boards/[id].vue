@@ -11,9 +11,11 @@ const VARIANTS: Record<BoardObject['type'], Component> = {
   'circle': CircleShape,
 }
 
-const { objects, load, addObject, resizeObject, updateText, updateStyle } = useBoard()
+const { objects, load, leave, addObject, resizeObject, updateText, updateStyle } = useBoard()
 const board = await useBoards().getBoard(useRoute().params.id as string)
 if (board) await load(board.id)
+// Leaving the board closes the live connection, so this browser leaves the board's room.
+onUnmounted(leave)
 
 // Local UI state of this user; it is not part of the shared board state.
 const scale = ref(1)
@@ -23,6 +25,22 @@ const editingId = ref<string | null>(null)
 
 const gesture = useObjectGesture(scale)
 useShortcuts(selectedId, editingId)
+
+// Live with the others: what I selected is locked for them (and theirs for me),
+// my cursor goes to them in canvas coordinates, and I can follow what one of them sees.
+const { moveCursor, select, lockedBy } = usePresence()
+const { followingId, follow, stopFollowing } = useFollow(offset, scale)
+watch(selectedId, id => select(id), { immediate: true })
+
+function onPointerMove(event: PointerEvent) {
+  moveCursor((event.clientX - offset.value.x) / scale.value, (event.clientY - offset.value.y) / scale.value)
+}
+
+// Scrolling, zooming or dragging the canvas myself ends following.
+function onCanvasPointerDown() {
+  selectedId.value = null
+  stopFollowing()
+}
 
 const selectedObject = computed(() => objects.value.find(object => object.id === selectedId.value))
 
@@ -36,6 +54,7 @@ const contextBarPosition = computed(() => {
 })
 
 function onGrab(object: BoardObject, event: PointerEvent, mode: GestureMode) {
+  if (lockedBy(object.id)) return
   selectedId.value = object.id
   if (editingId.value !== object.id) gesture.start(event, object, mode)
 }
@@ -49,6 +68,7 @@ function onAdd(template: ObjectTemplate) {
 }
 
 function onEdit(object: BoardObject) {
+  if (lockedBy(object.id)) return
   selectedId.value = object.id
   if ('text' in object) editingId.value = object.id
 }
@@ -62,7 +82,13 @@ function onEdit(object: BoardObject) {
     </Button>
   </div>
   <div v-else>
-    <InfiniteCanvas v-model:scale="scale" v-model:offset="offset" @pointerdown="selectedId = null">
+    <InfiniteCanvas
+      v-model:scale="scale"
+      v-model:offset="offset"
+      @pointerdown="onCanvasPointerDown"
+      @pointermove="onPointerMove"
+      @wheel="stopFollowing"
+    >
       <component
         :is="VARIANTS[object.type]"
         v-for="object in objects"
@@ -76,7 +102,9 @@ function onEdit(object: BoardObject) {
         @text="(text: string) => updateText(object.id, text)"
         @resize="(rect: Rect) => resizeObject(object.id, rect)"
       />
+      <LivePresence :objects="objects" :scale="scale" />
     </InfiniteCanvas>
+    <PeerAvatars :following-id="followingId" @follow="follow" @stop="stopFollowing" />
     <ObjectContextBar
       v-if="selectedObject"
       :object="selectedObject"

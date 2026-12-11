@@ -1,16 +1,20 @@
 import { Hono } from 'hono'
+import { live, onlineUserIds } from './live.js'
 import { type Env, requireBoardMember } from './middleware.js'
-import { addMember, deleteBoard, findProfileByEmail, getBoard, insertBoard, insertObject, listBoards, listObjects, renameBoard } from './storage.js'
+import { flush } from './save-queue.js'
+import { addMember, deleteBoard, findProfileByEmail, getBoard, insertBoard, listBoards, listObjects, renameBoard } from './storage.js'
 
-// REST routes for the boards and for the objects on one board.
+// REST routes for the boards, and the live connection for the objects on one board.
 // Who is logged in is already checked in index.ts (requireLogin).
 export const boards = new Hono<Env>()
 
 // Every route with a board id is only for members of that board.
 boards.use('/:id/*', requireBoardMember)
 
+// online: who has the board open right now, for the green ring in the overview.
 boards.get('/', async (c) => {
-  return c.json(await listBoards(c.get('user').id))
+  const list = await listBoards(c.get('user').id)
+  return c.json(list.map(board => ({ ...board, online: onlineUserIds(board.id) })))
 })
 
 boards.post('/', async (c) => {
@@ -56,15 +60,11 @@ boards.delete('/:id', async (c) => {
 boards.get('/:id/objects', async (c) => {
   const boardId = c.req.param('id')
   if (!(await getBoard(boardId))) return c.json({ error: 'Board not found' }, 404)
+  // Changes from the live connection reach the database only every 300 ms; save them first,
+  // so whoever opens the board now gets the latest state.
+  await flush()
   return c.json(await listObjects(boardId))
 })
 
-boards.post('/:id/objects', async (c) => {
-  const boardId = c.req.param('id')
-  const object = await c.req.json()
-  if (typeof object.id !== 'string') return c.json({ error: 'Object needs an id' }, 400)
-  if (!(await getBoard(boardId))) return c.json({ error: 'Board not found' }, 404)
-  const created = await insertObject(boardId, object)
-  if (!created) return c.json({ error: 'An object with this id already exists' }, 409)
-  return c.json(created, 201)
-})
+// Objects are created, changed and deleted only through this connection, no longer through REST.
+boards.get('/:id/live', live)

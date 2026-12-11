@@ -18,9 +18,11 @@ export interface TextObject extends CanvasObject {
 }
 
 // Variants: extend TextObject with their own type and, if they have one, a color.
+// rotation in degrees around the center. Sticky notes from before rotation existed have none (= 0).
 export interface StickyNoteObject extends TextObject {
   type: 'sticky-note'
   color: StickyNoteColor
+  rotation?: number
 }
 
 export interface PlainTextObject extends TextObject {
@@ -47,7 +49,7 @@ export type StyleChanges = Partial<Pick<TextObject, 'fontSize' | 'bold'>> & { co
 export type Rect = Pick<CanvasObject, 'x' | 'y' | 'width' | 'height'>
 
 export type Corner = 'nw' | 'ne' | 'sw' | 'se'
-export type GestureMode = 'move' | Corner
+export type GestureMode = 'move' | 'rotate' | Corner
 
 // Events every variant component emits, so the board can treat them all the same.
 export interface CanvasObjectEmits {
